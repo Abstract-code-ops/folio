@@ -39,6 +39,35 @@ A few design choices worth knowing:
 - **Grounded answers.** The model is told to answer only from retrieved passages and to say so when the book doesn't cover something.
 - **Measured, not guessed.** A built-in evaluation harness tracks retrieval quality (hit rate, MRR) so pipeline changes are judged by numbers.
 
+## MLOps
+
+Folio treats the retrieval and generation stack as a measurable machine-learning
+system, not an opaque prompt wrapper. Its MLOps loop covers ingestion,
+versioned representations, retrieval, grounded generation, evaluation, and
+controlled retraining or reindexing.
+
+| Lifecycle area | Folio implementation |
+|---------------|----------------------|
+| **Data ingestion** | PyMuPDF, OCR fallback, Ghostscript optimization, TOC-aware sectioning, and metadata/figure extraction turn PDFs into structured records. |
+| **Data lineage** | Sections and chunks retain document hierarchy, page ranges, headings, and source passage relationships. |
+| **Feature/embedding pipeline** | Breadcrumbs, document summaries, key concepts, and chunk text are composed into versioned embedding inputs. |
+| **Model abstraction** | Nomic embeddings run locally through Ollama; answer and note generation use configurable OpenAI-compatible providers, while metadata extraction uses Gemini. |
+| **Batch orchestration** | Dramatiq workers run ingestion and re-embedding jobs separately from the API. |
+| **Reproducibility** | `EMBED_VERSION` and per-row embed versions prevent chunks or sections created by one embedding format from being mixed with different representations. |
+| **Operations** | Ingestion is idempotent and restartable: completed sections are skipped, metadata is reused, and interrupted jobs resume without re-running finished work. |
+| **Retrieval quality** | pgvector similarity is combined with configurable deduplication, section filtering, overfetching, reranking, and top-K limits. |
+| **Routing** | A low-temperature routing model decides whether a turn needs retrieval; greetings and unrelated prompts avoid unnecessary embeddings and generation. |
+| **Grounded generation** | The answer model receives only retrieved passages, source context, and conversation state, with citation and fallback behavior enforced in the prompt pipeline. |
+| **Evaluation** | Golden-set tests measure hit rate, reciprocal-rank/MRR, page overlap, page-aware retrieval, context size, and in-scope versus out-of-scope behavior. |
+| **Observability** | Sentry tracks application errors, PostHog records product usage, and turn diagnostics persist agent routing and retrieval details for evaluation. |
+| **Deployment** | Docker Compose separates the web app, API, and worker processes, with environment-driven provider and retrieval configuration. |
+
+When an embedding model or input format changes, Folio uses a dedicated
+re-embedding job to regenerate existing section and chunk vectors without
+re-parsing the PDF or repeating metadata extraction. This makes model upgrades
+and index migrations explicit, measurable, and independent of the ingestion
+path.
+
 ## Tech stack
 
 | Layer | Technology |
